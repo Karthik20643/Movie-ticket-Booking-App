@@ -1,99 +1,91 @@
-import React, { useEffect, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
-import { dummyBookingData } from '../assets/assets'
-import { dateFormat } from '../lib/dateformat'
+import { useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
+import Loading from '../components/Loading'
+import LoadError from '../components/LoadError'
+import Message from '../components/Message'
+import SignInRequired from '../components/SignInRequired'
+import { useApi } from '../lib/api'
+import { canCancel, isAwaitingPayment, STATUS_TEXT } from '../lib/bookings'
+import { formatDateTime, formatPrice } from '../lib/format'
+import { useMyBookings } from '../lib/queries'
 
-const MyBookings = () => {
-  const currency = import.meta.env.VITE_CURRENCY || 'USD'
+const linkClass = 'cursor-pointer underline underline-offset-4 disabled:opacity-50'
 
-  const [bookings, setBookings] = useState([])
-  const [isLoading, setIsLoading] = useState(true)
-
-  const getMyBookings = async () => {
-    // simulate fetch — use dummy data for now
-    setBookings(dummyBookingData || [])
-    setIsLoading(false)
-  }
-
-  useEffect(() => {
-    getMyBookings()
-  }, [])
-
-  const { state } = useLocation()
-  const navigate = useNavigate()
-
-  const goToCheckout = (payload) => {
-    navigate('/checkout', { state: payload })
-  }
-
-  const formatCurrency = (amt) => {
-    try {
-      return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(amt)
-    } catch (e) {
-      return `${currency} ${amt}`
-    }
-  }
+const BookingRow = ({ booking }) => {
+  const api = useApi()
+  const queryClient = useQueryClient()
+  const [isAsking, setIsAsking] = useState(false)
+  const cancel = useMutation({
+    mutationFn: () => api.post(`/bookings/${booking.id}/cancel`),
+    onSettled: () => {
+      setIsAsking(false)
+      return queryClient.invalidateQueries({ queryKey: ['bookings'] })
+    },
+  })
+  const awaitingPayment = isAwaitingPayment(booking)
+  const status = booking.status === 'pending' && !awaitingPayment ? 'expired' : booking.status
 
   return (
-    <div className="max-w-4xl mx-auto px-6 py-12 text-white">
-      <h2 className="text-2xl font-bold mb-4">My Bookings</h2>
-
-      {/* show session booking passed via navigation state */}
-      {state ? (
-        <div className="bg-white/5 rounded-lg p-6 mb-6">
-          <div className="text-sm text-gray-400">Latest Booking (this session)</div>
-          <div className="font-medium text-lg">{state.movie?.title || state.movie?.name}</div>
-          <div className="text-sm text-gray-400 mt-2">Show ID: {state.showId}</div>
-          <div className="text-sm text-gray-400">Date: {state.date}</div>
-          <div className="text-sm text-gray-400">Time: {state.time?.time || state.time}</div>
-          <div className="text-sm text-gray-400 mt-2">Seats:</div>
-          <div className="flex flex-wrap gap-2 mt-2">
-            {Array.isArray(state.seats) && state.seats.map((s) => (
-              <span key={s} className="px-3 py-1 bg-primary text-black rounded">{s}</span>
-            ))}
-          </div>
-          <div className="mt-4">
-            <button onClick={() => goToCheckout({ movie: state.movie, showId: state.showId, date: state.date, time: state.time, seats: state.seats })} className="px-4 py-2 bg-primary text-black rounded">Pay Now</button>
-          </div>
+    <li className="rounded-2xl border border-white/10 bg-white/5 p-5">
+      <div className="flex flex-col justify-between gap-4 sm:flex-row">
+        <div>
+          <h2 className="text-lg font-semibold">
+            <Link to={`/bookings/${booking.id}`}>{booking.movieTitle}</Link>
+          </h2>
+          <p className="mt-1 text-sm text-gray-300">{formatDateTime(booking.startsAt, booking.timeZone)}</p>
+          <p className="mt-1 text-sm text-gray-300">{booking.screen} · Seats {booking.seats.join(', ')}</p>
         </div>
-      ) : (
-        <div className="bg-white/5 rounded-lg p-6 mb-6">
-          <div className="text-sm text-gray-400">No recent session booking</div>
+        <div className="sm:text-right">
+          <p className="font-semibold">{formatPrice(booking.amount, booking.currency)}</p>
+          <p className="mt-1 text-sm text-gray-300">{STATUS_TEXT[status]}</p>
+          <p className="mt-1 text-sm text-gray-400">{booking.reference}</p>
         </div>
-      )}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-5 text-sm">
+        {awaitingPayment && <Link to={`/bookings/${booking.id}`} className={linkClass}>Pay now</Link>}
+        {canCancel(booking) && !isAsking && (
+          <button type="button" onClick={() => setIsAsking(true)} className={linkClass}>Cancel booking</button>
+        )}
+        {isAsking && (
+          <>
+            <span>Cancel and refund {formatPrice(booking.amount, booking.currency)}?</span>
+            <button type="button" onClick={() => cancel.mutate()} disabled={cancel.isPending} className={linkClass}>
+              Yes, cancel
+            </button>
+            <button type="button" onClick={() => setIsAsking(false)} disabled={cancel.isPending} className={linkClass}>
+              Keep it
+            </button>
+          </>
+        )}
+      </div>
+      {cancel.error && <p role="alert" className="mt-3 text-sm text-amber-300">{cancel.error.message}</p>}
+    </li>
+  )
+}
 
-      <h3 className="text-lg font-semibold mb-3">Previous Bookings</h3>
+const BookingList = () => {
+  const { data: bookings, error, refetch } = useMyBookings()
 
-      {isLoading ? (
-        <div className="text-gray-400">Loading...</div>
-      ) : bookings.length === 0 ? (
-        <div className="text-gray-400">You have no bookings.</div>
-      ) : (
-        <div className="flex flex-col gap-4">
-          {bookings.map((item, idx) => (
-            <div key={item._id ?? idx} className="flex flex-col md:flex-row items-start md:items-center gap-4 bg-white/5 border border-primary/20 rounded-lg p-4">
-              <img src={item.show.movie.poster_path} alt={item.show.movie.title} className="w-36 h-20 object-cover rounded" />
-              <div className="flex-1">
-                <div className="font-medium text-lg">{item.show.movie.title}</div>
-                <div className="text-sm text-gray-400">Runtime: {item.show.movie.runtime} mins</div>
-                <div className="text-sm text-gray-400 mt-1">Show: {new Date(item.show.showDateTime).toLocaleString()}</div>
-                <div className="text-sm text-gray-400 mt-2">Seats: {Array.isArray(item.bookedSeats) ? item.bookedSeats.join(', ') : '—'}</div>
-              </div>
-              <div className="text-right">
-                <div className="font-semibold">{formatCurrency(item.amount ?? 0)}</div>
-                <div className={`text-sm mt-1 ${item.isPaid ? 'text-green-400' : 'text-yellow-300'}`}>{item.isPaid ? 'Paid' : 'Pending'}</div>
-                {!item.isPaid && (
-                  <div className="mt-3">
-                    <button onClick={() => goToCheckout({ movie: item.show.movie, showId: item.show._id ?? item.show.movie._id, date: item.show.showDateTime, time: { time: item.show.showDateTime }, seats: item.bookedSeats, amount: item.amount })} className="px-3 py-1 mt-2 bg-primary text-black rounded text-sm">Pay Now</button>
-                  </div>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+  if (error && !bookings) return <LoadError error={error} onRetry={refetch} />
+  if (!bookings) return <Loading />
+  if (bookings.length === 0) {
+    return <Message title="No bookings yet">Your tickets will appear here after you book.</Message>
+  }
+  return (
+    <div className="mx-auto max-w-3xl px-6 pt-24 pb-12">
+      <h1 className="mb-6 text-2xl font-semibold">My Bookings</h1>
+      <ul className="space-y-4">
+        {bookings.map((booking) => <BookingRow key={booking.id} booking={booking} />)}
+      </ul>
     </div>
   )
 }
+
+const MyBookings = () => (
+  <SignInRequired>
+    <BookingList />
+  </SignInRequired>
+)
 
 export default MyBookings

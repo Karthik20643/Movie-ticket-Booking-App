@@ -1,34 +1,62 @@
-import React from 'react'
-import { dummyShowsData } from '../assets/assets'
-import MovieCard from '../components/MovieCard'
+import { useEffect, useRef } from 'react'
+import { useLocation, useSearchParams } from 'react-router-dom'
+import { Search as SearchIcon } from 'lucide-react'
+import MovieGrid from '../components/MovieGrid'
+import LoadError from '../components/LoadError'
+import { useMovies } from '../lib/queries'
+
+function describe(movies, query) {
+  if (!movies) return 'Loading movies…'
+  if (movies.length > 0) return `${movies.length} movies shown`
+  return query ? `No movies match “${query}”.` : 'No movies are showing right now.'
+}
 
 const Movies = () => {
-  return dummyShowsData.length > 0 ? (
-    <div className="max-w-7xl mx-auto px-6 py-12">
-      {/* top row: left text + right poster */}
-      <div className="flex items-start gap-12">
-        <div className="w-1/2 text-left">
-          <h2 className="text-2xl font-semibold text-white">English Movie</h2>
-        </div>
+  const [params, setParams] = useSearchParams()
+  const { state, key } = useLocation()
+  const searchRef = useRef(null)
+  const query = params.get('q') ?? ''
+  const { data: movies, error, refetch } = useMovies(query.trim())
 
-        <div className="w-1/2 flex justify-end">
-          {/* poster area */}
-        </div>
+  // The search icon in the navbar sends people here ready to type.
+  useEffect(() => {
+    if (state?.focusSearch) searchRef.current.focus()
+  }, [state, key])
+
+  const handleSearch = (event) => {
+    const text = event.target.value
+    setParams(text ? { q: text } : {}, { replace: true })
+  }
+
+  return (
+    <div className="mx-auto max-w-7xl px-6 pt-24 pb-12">
+      <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <h1 className="text-2xl font-semibold">Now Showing</h1>
+        <label className="flex w-full items-center gap-2 rounded-full border border-white/20 bg-white/5 px-4 py-2 focus-within:border-white sm:w-80">
+          <SearchIcon className="h-5 w-5 shrink-0 text-gray-400" aria-hidden="true" />
+          <span className="sr-only">Search by title or genre</span>
+          <input
+            ref={searchRef}
+            type="search"
+            value={query}
+            onChange={handleSearch}
+            placeholder="Search by title or genre"
+            className="w-full bg-transparent outline-none placeholder:text-gray-400"
+          />
+        </label>
       </div>
 
-      {/* Now showing + cards below (full width of container) */}
-      <section className="mt-8">
-        <h1 className="text-lg font-medium mb-4">Your Movies</h1>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-8">
-          {dummyShowsData.map((movie) => (
-            <MovieCard movie={movie} key={movie._id} />
-          ))}
-        </div>
-      </section>
-    </div>  
-  ) : (
-    <div className="text-lg font-medium mb-4" No shows currently available/>
+      {error && !movies ? (
+        <LoadError error={error} onRetry={refetch} />
+      ) : (
+        <>
+          <p role="status" className={movies?.length > 0 ? 'sr-only' : 'py-16 text-center text-gray-300'}>
+            {describe(movies, query)}
+          </p>
+          <MovieGrid movies={movies ?? []} />
+        </>
+      )}
+    </div>
   )
 }
 

@@ -1,143 +1,163 @@
-import React, { useState, useRef, useEffect } from 'react'
-import { Link } from 'react-router-dom'
+import { useState, useRef, useEffect } from 'react'
+import { Link, NavLink } from 'react-router-dom'
+import { Search as SearchIcon, Menu as MenuIcon, X as XIcon } from 'lucide-react'
 import { assets } from '../assets/assets'
-import { Search as SearchIcon, Menu as MenuIcon, X as XIcon, TicketCheckIcon, TicketPlus } from 'lucide-react'
-import { useClerk, UserButton, useUser } from '@clerk/clerk-react'
+import { useAuth } from '../auth/auth'
+
+const LINKS = [
+  { to: '/', label: 'Home' },
+  { to: '/movies', label: 'Movies' },
+  { to: '/favourites', label: 'Favourites' },
+  { to: '/mybookings', label: 'My Bookings' },
+]
+
+const linkClass = ({ isActive }) =>
+  `whitespace-nowrap transition hover:text-white ${isActive ? 'font-medium text-white' : 'text-gray-300'}`
 
 const Navbar = () => {
   const [isOpen, setIsOpen] = useState(false)
-  const { user } = useUser()
-  const { openSignIn, signOut, openUserProfile } = useClerk()
   const [showProfileMenu, setShowProfileMenu] = useState(false)
+  const { isLoaded, user, isAdmin, signIn, signOut, openProfile, profileLabel = 'Manage account' } = useAuth()
 
-  const profileButtonRef = useRef(null)
-  const profileMenuRef = useRef(null)
+  const menuButtonRef = useRef(null)
   const mobilePanelRef = useRef(null)
+  const profileRef = useRef(null)
 
+  // Close open menus on an outside click or the Escape key.
   useEffect(() => {
-    function handleClickOutside(e) {
-      // close profile menu if click is outside both button and menu
-      if (
-        showProfileMenu &&
-        profileMenuRef.current &&
-        !profileMenuRef.current.contains(e.target) &&
-        profileButtonRef.current &&
-        !profileButtonRef.current.contains(e.target)
-      ) {
-        setShowProfileMenu(false)
-      }
+    if (!isOpen && !showProfileMenu) return
 
-      // close mobile panel if open and click is outside the panel
-      if (
-        isOpen &&
-        mobilePanelRef.current &&
-        !mobilePanelRef.current.contains(e.target) &&
-        // ignore clicks on the menu toggle button (it toggles separately)
-        !(e.target.closest && e.target.closest('.mobile-menu-toggle'))
-      ) {
-        setIsOpen(false)
-      }
+    const closeAll = () => {
+      setIsOpen(false)
+      setShowProfileMenu(false)
+    }
+    const handleMouseDown = (event) => {
+      const areas = [menuButtonRef, mobilePanelRef, profileRef]
+      if (!areas.some((ref) => ref.current?.contains(event.target))) closeAll()
+    }
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') closeAll()
     }
 
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [showProfileMenu, isOpen])
+    document.addEventListener('mousedown', handleMouseDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [isOpen, showProfileMenu])
 
   return (
-    <nav className="fixed top-0 left-0 z-50 w-full h-16 flex items-center justify-between px-6 md:px-16 lg:px-36 bg-transparent">
-      <div className="flex items-center justify-between w-full h-full ">
-        <Link to="/" className="max-md:flex-1">
-          <img src={assets.logo} alt="" className="w-36 h-auto" />
+    <nav
+      aria-label="Main"
+      className="fixed top-0 left-0 z-50 flex h-16 w-full items-center justify-between gap-4 bg-black/60 px-4 backdrop-blur md:px-8 lg:px-16 xl:px-36"
+    >
+      <Link to="/" className="shrink-0">
+        <img src={assets.logo} alt="Quick Show home" className="h-auto w-32 lg:w-36" />
+      </Link>
+
+      <div className="hidden items-center gap-6 rounded-full bg-white/10 px-5 py-2.5 md:flex lg:gap-10">
+        {LINKS.map(({ to, label }) => (
+          <NavLink key={to} to={to} end={to === '/'} className={linkClass}>
+            {label}
+          </NavLink>
+        ))}
+      </div>
+
+      <div className="flex shrink-0 items-center gap-3 sm:gap-5">
+        <Link to="/movies" state={{ focusSearch: true }} aria-label="Search movies" className="p-1.5">
+          <SearchIcon className="h-6 w-6" aria-hidden="true" />
         </Link>
 
-        {/* desktop links only (backdrop blur on md+) */}
-        <div className="hidden md:flex z-50 absolute left-1/2 top-1/2 transform -translate-x-1/2 -translate-y-1/2 flex-row items-center justify-center gap-10 px-5 py-3 md:px-5.5 md:py-3 md:backdrop-blur md:bg-white/10 md:rounded-4xl md:border-0 md:border-gray-300/10 transition-colors">
-          <XIcon className="md:hidden absolute top-6 right-6 w-6 h-6 cursor-pointer" onClick={() => setIsOpen(false)} />
-          <Link to="/" onClick={() => { window.scrollTo(0, 0); setIsOpen(false); }}>Home</Link>
-          <Link to="/MovieDetails" onClick={() => { window.scrollTo(0, 0); setIsOpen(false); }}>MovieDetails</Link>
-          <Link to="/Movies" onClick={() => { window.scrollTo(0, 0); setIsOpen(false); }}>Movies</Link>
-          <Link to="/MyBookings" onClick={() => { window.scrollTo(0, 0); setIsOpen(false); }}>MyBookings</Link>
-        </div>
+        {isLoaded && !user && (
+          <button
+            type="button"
+            onClick={signIn}
+            className="cursor-pointer rounded-full bg-primary-button px-4 py-1.5 font-medium text-white transition hover:bg-primary-button-hover sm:px-6"
+          >
+            Login
+          </button>
+        )}
 
-        <div className="flex items-center gap-10 relative">
-          <SearchIcon className="max-md:hidden w-6 h-6 cursor-pointer" />
-
-          {!user ? (
+        {isLoaded && user && (
+          <div ref={profileRef} className="relative">
             <button
-              onClick={() => openSignIn()}
-              className="px-4 py-1 sm:px-7 sm:py-2 bg-primary hover:bg-primary-dull transition rounded-full font-medium cursor-pointer"
+              type="button"
+              onClick={() => setShowProfileMenu((prev) => !prev)}
+              className="block h-9 w-9 cursor-pointer overflow-hidden rounded-full border-2 border-gray-200"
+              aria-label="Profile menu"
+              aria-expanded={showProfileMenu}
             >
-              Login
+              <img src={user.imageUrl} alt="" className="h-full w-full object-cover" />
             </button>
-          ) : (
-            <>
-              <button
-                ref={profileButtonRef}
-                onClick={() => setShowProfileMenu(prev => !prev)}
-                className="w-8 h-8 rounded-full overflow-hidden border-2 border-gray-200"
-                aria-label="Open profile menu"
-              >
-                {user.profileImageUrl || user.imageUrl ? (
-                  <img
-                    src={user.profileImageUrl || user.imageUrl}
-                    alt={user.fullName || 'Profile'}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <span className="w-full h-full flex items-center justify-center bg-gray-200 text-sm text-gray-800">
-                    {(user.firstName || user.fullName || 'U')[0].toUpperCase()}
-                  </span>
-                )}
-              </button>
 
-              {showProfileMenu && (
-                <div ref={profileMenuRef} className="absolute right-0 top-full mt-2 w-44 bg-white text-black rounded shadow-lg p-2 z-50">
+            {showProfileMenu && (
+              <div className="absolute top-full right-0 mt-2 w-44 rounded bg-white p-2 text-black shadow-lg">
+                <Link
+                  to="/mybookings"
+                  onClick={() => setShowProfileMenu(false)}
+                  className="block px-3 py-2 hover:bg-gray-100"
+                >
+                  My Bookings
+                </Link>
+                {isAdmin && (
                   <Link
-                    to="/MyBookings"
+                    to="/admin"
                     onClick={() => setShowProfileMenu(false)}
                     className="block px-3 py-2 hover:bg-gray-100"
                   >
-                    My Bookings
+                    Admin
                   </Link>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowProfileMenu(false)
+                    openProfile()
+                  }}
+                  className="w-full cursor-pointer px-3 py-2 text-left hover:bg-gray-100"
+                >
+                  {profileLabel}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowProfileMenu(false)
+                    signOut()
+                  }}
+                  className="w-full cursor-pointer px-3 py-2 text-left hover:bg-gray-100"
+                >
+                  Sign out
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
-                  <button
-                    onClick={() => { setShowProfileMenu(false); openUserProfile(); }}
-                    className="w-full text-left px-3 py-2 hover:bg-gray-100"
-                  >
-                    Manage account
-                  </button>
-
-                  <button
-                    onClick={() => { setShowProfileMenu(false); signOut(); }}
-                    className="w-full text-left px-3 py-2 hover:bg-gray-100"
-                  >
-                    Sign out
-                  </button>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-
-        <MenuIcon
-          className="max-md:ml-4 md:hidden w-8 h-8 cursor-pointer mobile-menu-toggle"
-          onClick={() => setIsOpen(prev => !prev)}
-        />
+        <button
+          ref={menuButtonRef}
+          type="button"
+          onClick={() => setIsOpen((prev) => !prev)}
+          aria-label={isOpen ? 'Close menu' : 'Open menu'}
+          aria-expanded={isOpen}
+          className="cursor-pointer p-1 md:hidden"
+        >
+          {isOpen ? <XIcon className="h-7 w-7" /> : <MenuIcon className="h-7 w-7" />}
+        </button>
       </div>
 
-      {/* centered mobile menu */}
-      <div className={`fixed inset-0 z-50 flex items-center justify-center md:static md:inset-auto ${isOpen ? 'pointer-events-auto' : 'pointer-events-none'}`}>
+      {isOpen && (
         <div
           ref={mobilePanelRef}
-          className={`w-full max-w-sm mx-4 bg-black/70 backdrop-blur rounded-md p-6 flex flex-col items-center gap-6 transition-all duration-200 transform ${isOpen ? 'opacity-100 scale-100' : 'opacity-0 scale-95'}`}
+          className="absolute top-full right-4 left-4 mt-2 flex flex-col items-center gap-5 rounded-lg border border-white/10 bg-zinc-900 p-6 md:hidden"
         >
-          <XIcon className="md:hidden absolute top-6 right-6 w-6 h-6 cursor-pointer" onClick={() => setIsOpen(false)} />
-          <Link to="/" onClick={() => { window.scrollTo(0, 0); setIsOpen(false); }}>Home</Link>
-          <Link to="/MovieDetails" onClick={() => { window.scrollTo(0, 0); setIsOpen(false); }}>MovieDetails</Link>
-          <Link to="/Movies" onClick={() => { window.scrollTo(0, 0); setIsOpen(false); }}>Movies</Link>
-          <Link to="/MyBookings" onClick={() => { window.scrollTo(0, 0); setIsOpen(false); }}>MyBookings</Link>
+          {LINKS.map(({ to, label }) => (
+            <NavLink key={to} to={to} end={to === '/'} onClick={() => setIsOpen(false)} className={linkClass}>
+              {label}
+            </NavLink>
+          ))}
         </div>
-      </div>
+      )}
     </nav>
   )
 }
