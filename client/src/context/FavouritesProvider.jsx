@@ -42,9 +42,10 @@ const FavouritesProvider = ({ children }) => {
     queryFn: async () => {
       const waiting = readSaved()
       if (waiting.length > 0) {
-        // A saved movie may since have been removed, which must not block the rest.
-        await Promise.allSettled(waiting.map((id) => api.put(`/favourites/${encodeURIComponent(id)}`)))
-        setLocalIds(NONE)
+        const results = await Promise.allSettled(waiting.map((id) => api.put(`/favourites/${encodeURIComponent(id)}`)))
+        // A movie that has since been removed (404) is dropped. Any other failure, such as a lost
+        // connection, keeps the favourite in this browser so the next load can try again.
+        setLocalIds(waiting.filter((_, i) => results[i].status === 'rejected' && results[i].reason.status !== 404))
       }
       return (await api.get('/favourites')).movieIds
     },
