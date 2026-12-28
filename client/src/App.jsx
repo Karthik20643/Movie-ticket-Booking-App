@@ -4,6 +4,7 @@ import FavouritesProvider from './context/FavouritesProvider'
 import Navbar from './components/Navbar'
 import Footer from './components/Footer'
 import Loading from './components/Loading'
+import PageTitle from './components/PageTitle'
 import ScrollToTop from './components/ScrollToTop'
 import Home from './pages/Home'
 
@@ -20,6 +21,7 @@ const NotFound = lazy(() => import('./pages/NotFound'))
 const App = () => (
   <FavouritesProvider>
     <ScrollToTop />
+    <PageTitle />
     <Navbar />
     <main className="min-h-[80vh]">
       <Suspense fallback={<Loading />}>
