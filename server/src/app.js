@@ -1,4 +1,5 @@
 import path from 'node:path'
+import compression from 'compression'
 import cors from 'cors'
 import express from 'express'
 import { rateLimit } from 'express-rate-limit'
@@ -30,6 +31,8 @@ export function createApp({ config, auth, payments, bookings, refunds, logger })
     }),
   )
   app.use(helmet({ contentSecurityPolicy: contentSecurityPolicy(config), crossOriginEmbedderPolicy: false }))
+  // Text such as scripts and JSON shrinks to about a third. Pictures are already compressed, so they are skipped.
+  app.use(compression())
 
   app.get('/api/health', async (req, res) => {
     const up = await databaseIsUp()
