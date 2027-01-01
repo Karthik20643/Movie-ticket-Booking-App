@@ -89,6 +89,10 @@ export function adminRoutes({ bookings }) {
       })
       if (upcoming > 0) throw conflict('has_shows', `Cancel this movie's ${upcoming} upcoming shows before hiding it.`)
     }
+    if (input.runtime !== undefined) {
+      const problem = await runtimeProblem(req.params.id, input.runtime)
+      if (problem) throw conflict('shows_overlap', problem)
+    }
     const movie = await Movie.findByIdAndUpdate(req.params.id, input, { returnDocument: 'after', runValidators: true })
     if (!movie) throw notFound('This movie')
     await record(req, 'movie.update', movie._id, input)
@@ -171,6 +175,30 @@ export function adminRoutes({ bookings }) {
   return router
 }
 
+// When a screen is free again after a show, including time to clean it.
+const endOf = (start, runtime) => start.getTime() + (runtime + CLEANING_MINUTES) * 60_000
+
+// A longer movie can run into the next show on its screen. Other edits are never blocked.
+async function runtimeProblem(movieId, runtime) {
+  const movie = await Movie.findById(movieId).lean()
+  if (!movie || runtime <= movie.runtime) return null
+  const upcoming = await Show.find({ status: 'scheduled', startsAt: { $gt: new Date() } })
+    .sort({ screen: 1, startsAt: 1 })
+    .select('movie screen startsAt')
+    .lean()
+  const clashes = upcoming.filter((show, i) => {
+    const next = upcoming[i + 1]
+    return (
+      show.movie.equals(movie._id) &&
+      next?.screen === show.screen &&
+      next.startsAt.getTime() < endOf(show.startsAt, runtime)
+    )
+  })
+  if (clashes.length === 0) return null
+  const screens = [...new Set(clashes.map((show) => show.screen))].join(', ')
+  return `With this runtime, ${clashes.length} upcoming ${clashes.length === 1 ? 'show' : 'shows'} on ${screens} would run into the next one. Cancel the shows that clash first.`
+}
+
 async function scheduleProblem(startsAt, screen, movie) {
   if (startsAt <= new Date()) return 'Choose a start time in the future.'
   const DAY = 24 * 60 * 60_000
@@ -181,7 +209,6 @@ async function scheduleProblem(startsAt, screen, movie) {
   })
     .populate('movie', 'title runtime')
     .lean()
-  const endOf = (start, runtime) => start.getTime() + (runtime + CLEANING_MINUTES) * 60_000
   const clash = nearby.find(
     (other) =>
       other.startsAt.getTime() < endOf(startsAt, movie.runtime) &&

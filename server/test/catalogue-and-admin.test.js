@@ -85,6 +85,31 @@ describe('admin', () => {
     await add([inHours(47)], 'Screen 2').expect(201)
   })
 
+  it('will not lengthen a movie so far that its shows overlap', async () => {
+    const other = await Movie.create({ title: 'Lilo & Stitch', runtime: 108 })
+    const next = { movie: other._id, screen: 'Screen 1', startsAt: inHours(50.5), price: 100 }
+    await Show.create([next, { ...next, screen: 'Screen 2', startsAt: inHours(48.5) }])
+    const change = (changes) => t.as('admin').patch(`/admin/movies/${t.movie.id}`).send(changes)
+
+    const { body } = await change({ runtime: 140 }).expect(409) // 140 and 15 minutes of cleaning is over 2.5 hours
+    expect(body.error).toMatchObject({ code: 'shows_overlap', message: expect.stringContaining('1 upcoming show on Screen 1') })
+    expect((await Movie.findById(t.movie.id)).runtime).toBe(103)
+
+    await change({ runtime: 130 }).expect(200)
+    await Show.updateOne({ movie: other._id, screen: 'Screen 1' }, { status: 'cancelled' })
+    await change({ runtime: 140 }).expect(200)
+    // Two shows of the same movie can overlap each other too.
+    await Show.create({ movie: t.movie._id, screen: 'Screen 1', startsAt: inHours(51), price: 100 })
+    await change({ runtime: 180 }).expect(409)
+  })
+
+  it('still saves other changes to a movie whose shows already overlap', async () => {
+    await Show.create({ movie: t.movie._id, screen: 'Screen 1', startsAt: inHours(49), price: 100 })
+    const change = (changes) => t.as('admin').patch(`/admin/movies/${t.movie.id}`).send(changes)
+    await change({ title: 'Renamed', runtime: 103 }).expect(200)
+    await change({ runtime: 90 }).expect(200)
+  })
+
   it('keeps the price of existing bookings when a show price changes', async () => {
     const { body } = await t.book('asha', ['A1']).expect(201)
     await t.as('admin').patch(`/admin/shows/${t.show.id}`).send({ price: 99_900 }).expect(200)
