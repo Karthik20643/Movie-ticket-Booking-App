@@ -21,14 +21,19 @@ export function createRefundService({ payments, logger, now = () => new Date() }
           amount: refund.amount,
           idempotencyKey: `refund-${refund._id}`,
         })
-        await Refund.updateOne({ _id: refund._id }, { status: 'sent', refundId, $unset: { lastError: 1 } })
+        // The bank's rejection can arrive before this line runs. It must not be overwritten.
+        const saved = await Refund.updateOne(
+          { _id: refund._id, status: 'pending' },
+          { status: 'sent', refundId, $unset: { lastError: 1 } },
+        )
+        if (saved.matchedCount === 0) continue
         await Booking.updateOne({ 'payment.paymentId': refund.paymentId, status: 'refund_pending' }, { status: 'refunded' })
         sent += 1
       } catch (error) {
         const givingUp = refund.attempts >= MAX_ATTEMPTS
         const wait = Math.min(2 ** refund.attempts, 240) * MINUTE
         await Refund.updateOne(
-          { _id: refund._id },
+          { _id: refund._id, status: 'pending' },
           { status: givingUp ? 'failed' : 'pending', nextAttemptAt: new Date(now().getTime() + wait), lastError: error.message },
         )
         logger.error({ err: error, paymentId: refund.paymentId, givingUp }, 'A refund did not go through')

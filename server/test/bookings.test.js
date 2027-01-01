@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Booking, PaymentEvent, Refund, SeatReservation } from '../src/models/index.js'
+import { sign } from '../src/payments/signature.js'
 import { HOUR, useApp } from './helpers.js'
 
 const t = useApp()
@@ -173,6 +174,40 @@ describe('cancelling', () => {
     t.offset = HOUR
     expect(await t.services.refunds.processRefunds()).toBe(1)
     expect((await Booking.findById(booking.id)).status).toBe('refunded')
+  })
+})
+
+describe('a refund the bank rejects', () => {
+  // The message Razorpay sends when a refund it had accepted does not go through.
+  function bankRejects(paymentId) {
+    const entity = { id: 'rfnd_1', payment_id: paymentId }
+    const body = JSON.stringify({ event: 'refund.failed', payload: { refund: { entity } } })
+    return t.webhook({ body, signature: sign('demo-only-secret', body), eventId: `evt_${paymentId}` }).expect(200)
+  }
+  const states = async (booking) => [(await Booking.findById(booking.id)).status, (await Refund.findOne()).status]
+
+  it('is no longer shown as refunded, and is reported to administrators', async () => {
+    const booking = await bookAndPay('asha', ['A1'])
+    await t.as('asha').post(`/bookings/${booking.id}/cancel`).expect(200)
+    await expect.poll(() => states(booking)).toEqual(['refunded', 'sent'])
+    await bankRejects(booking.payment.paymentId)
+    expect(await states(booking)).toEqual(['refund_pending', 'failed'])
+    expect((await t.as('admin').get('/admin/stats')).body.failedRefunds).toBe(1)
+  })
+
+  it('stays failed when the rejection arrives before the refund request has finished', async () => {
+    const booking = await bookAndPay('asha', ['A1'])
+    const realRefund = t.payments.refund
+    let finished = false
+    t.payments.refund = async (request) => {
+      const refundId = await realRefund(request)
+      await bankRejects(request.paymentId)
+      setTimeout(() => { finished = true }, 200)
+      return refundId
+    }
+    await t.as('asha').post(`/bookings/${booking.id}/cancel`).expect(200)
+    await expect.poll(() => finished).toBe(true)
+    expect(await states(booking)).toEqual(['refund_pending', 'failed'])
   })
 })
 
