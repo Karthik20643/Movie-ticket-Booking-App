@@ -22,6 +22,7 @@ const Navbar = () => {
   const menuButtonRef = useRef(null)
   const mobilePanelRef = useRef(null)
   const profileRef = useRef(null)
+  const profileButtonRef = useRef(null)
 
   // Close open menus on an outside click or the Escape key.
   useEffect(() => {
@@ -36,7 +37,11 @@ const Navbar = () => {
       if (!areas.some((ref) => ref.current?.contains(event.target))) closeAll()
     }
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape') closeAll()
+      if (event.key !== 'Escape') return
+      // The focused item is about to disappear, so move focus to the button that opened its menu.
+      if (profileRef.current?.contains(document.activeElement)) profileButtonRef.current.focus()
+      if (mobilePanelRef.current?.contains(document.activeElement)) menuButtonRef.current.focus()
+      closeAll()
     }
 
     document.addEventListener('mousedown', handleMouseDown)
@@ -82,6 +87,7 @@ const Navbar = () => {
         {isLoaded && user && (
           <div ref={profileRef} className="relative">
             <button
+              ref={profileButtonRef}
               type="button"
               onClick={() => setShowProfileMenu((prev) => !prev)}
               className="block h-9 w-9 cursor-pointer overflow-hidden rounded-full border-2 border-gray-200"
